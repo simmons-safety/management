@@ -1712,8 +1712,15 @@ window.AI_CONFIG = {
   .acr-tbl td.acr-v{font-size:13.5px;line-height:1.6;color:var(--ink)}
   .acr-tbl td.acr-n{font-size:12.5px;line-height:1.6;color:var(--ink2,#555)}
   .acr-tbl .b{font-size:12.5px;padding:5px 14px}
-  .acr-tbl tr:has(+ tr.acr-sep) td{border-bottom:1px dashed var(--line)}   /* 출/퇴근 줄 위는 점선 */
   .acr-tbl tbody tr:last-child td{border-bottom:0}
+  /* 회색 바탕 + 흰 표 카드 (제목도 회색 바탕 위 검은 글씨) */
+  .sheet.acr-sheet{background:#F3F3F3;border-radius:22px}
+  .acr-sheet .sheet-hd{background:transparent;padding:30px 30px 18px}
+  .acr-sheet .sheet-hd .eyebrow{color:#9A9A9A}
+  .acr-sheet .sheet-hd h3{color:var(--ink);font-size:28px}
+  .acr-sheet .acr-body{padding:0 30px 6px}
+  .acr-sheet .acr-tbl{background:#fff;border-radius:14px;overflow:hidden;border-collapse:separate;border-spacing:0}
+  .acr-sheet .acr-foot{margin:16px 0 0 14px}
   .acr-foot{margin:14px 0 0;font-size:12px;color:var(--ink3)}
   @media (max-width:640px){
     .acr-body{padding:4px 18px 8px}
@@ -3641,26 +3648,21 @@ window.AI_CONFIG = {
           <tr>
             <td><span class="b b-human">인적사고</span></td>
             <td class="acr-v">사내 · 외 업무상 사유로 병원 진료를 받은 모든 사고</td>
-            <td class="acr-n"></td>
+            <td class="acr-n">업무상 교통사고 포함</td>
           </tr>
           <tr>
             <td><span class="b b-prop">물적사고</span></td>
             <td class="acr-v">사내 물리적 충격(충돌 · 낙하 · 전도 등) 및<br>화재에 의한 자산 피해</td>
-            <td class="acr-n">수리 · 교체 비용 발생 할 경우<br>인적 피해(병원 진료) 발생 시 ‘인적사고’ 반영</td>
+            <td class="acr-n">인명 피해가 없는 경우<br>수리 · 교체 비용 발생 할 경우</td>
           </tr>
           <tr>
             <td><span class="b b-work">교통사고(업무상)</span></td>
             <td class="acr-v">사외 운행(외근 · 출장 · 배송) 시 발생한 모든 사고</td>
-            <td class="acr-n">인적 피해(병원 진료) 발생 시 ‘인적사고’ 반영</td>
-          </tr>
-          <tr class="acr-sep">
-            <td><span class="b b-commute">교통사고(출/퇴근)</span></td>
-            <td class="acr-v">출퇴근 시 발생한 사고 (차량, 이륜차, 도보 등)</td>
-            <td class="acr-n"></td>
+            <td class="acr-n">인적 피해(병원 진료) 발생 시<br>‘인적사고’와 연계 관리</td>
           </tr>
         </tbody>
       </table>
-      <p class="acr-foot">* 해당 사항 외에는 별도 집계 관리(협력업체, 개인질병, 고객사고)</p>
+      <p class="acr-foot">* 해당 사항 외에는 별도 집계 관리(협력업체, 개인질병, 고객사고, 교통사고(출/퇴근))</p>
     </div>
     <div class="sheet-ft">
       <div class="spacer"></div>
