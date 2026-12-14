@@ -13,7 +13,7 @@
      방문 기록대장 전용 페이지 (visitlog.html)
      · 비밀번호를 넣으면 방문 기록대장만 볼 수 있고, 대시보드나 다른 게시판으로 가는 메뉴 · 링크가 없습니다.
      · 열람 · 검색 · 엑셀 다운로드 · 삭제(삭제 비밀번호 필요)가 됩니다.
-     · SB_CONFIG 는 index.html 과 같은 값을, VISIT_LOG_PIN 은 대시보드와 같은 비밀번호를 넣으세요.
+     · SB_CONFIG 는 index.html 과 같은 값을 넣으세요. 기록대장 비밀번호는 서버(schema_visit_private.sql)에서 정합니다.
      ══════════════════════════════════════════════════════════ -->
 <script>
 window.SB_CONFIG = {
@@ -105,7 +105,7 @@ window.SB_CONFIG = {
     <h2>비밀번호를 입력하세요</h2>
     <p>개인정보가 담긴 게시판입니다.</p>
     <div class="pin-row">
-      <input type="password" inputmode="numeric" maxlength="4" id="pin" placeholder="••••" autocomplete="off">
+      <input type="password" id="pin" placeholder="비밀번호" autocomplete="off">
       <button class="btn" id="pinGo">확인</button>
     </div>
     <p class="pin-err" id="pinErr" hidden>비밀번호가 올바르지 않습니다.</p>
@@ -130,7 +130,9 @@ window.SB_CONFIG = {
 
 <script>
 (function () {
-  var VISIT_LOG_PIN = '1004';      // 대시보드 방문 기록대장과 같은 비밀번호
+  // 기록대장 비밀번호는 이 파일에 없습니다 — 서버 함수 visit_list / visit_delete 가 확인합니다
+  // (schema_visit_private.sql 맨 아래 줄로 정함 · 대시보드 방문 기록대장과 같은 비밀번호)
+  var PW = '';                     // 맞게 넣은 비밀번호 (이 창을 닫으면 사라짐)
   var VISIT_DEL_PIN = '8587';      // 방문 기록 삭제 시 한 번 더 묻는 비밀번호
   var VISIT_KEEP_MONTHS = 6;
   var ROWS = [];
@@ -162,8 +164,7 @@ window.SB_CONFIG = {
   // silent = 자동 갱신 : 실패해도 알림 없이 보던 목록을 그대로 둡니다.
   function load(silent) {
     if (!db) { if (silent !== true) toast('서버에 연결하지 못했습니다.', 'err'); return; }
-    db.from('visit_pledges').select('*').gte('created_at', cutoff().toISOString())
-      .order('created_at', { ascending: false }).limit(5000)
+    db.rpc('visit_list', { pw: PW })
       .then(function (res) {
         if (res.error) throw res.error;
         ROWS = res.data || [];
@@ -175,24 +176,38 @@ window.SB_CONFIG = {
       });
   }
 
-  /* 새로고침 없이 바로 반영 : 제출(insert)·삭제가 생기면 실시간으로 다시 불러옵니다.
-   * 실시간 연결이 안 되는 경우를 대비해, 화면이 보이는 동안 10초마다 · 창으로 돌아올 때도 다시 불러옵니다. */
+  /* [전송량 절약] 목록 전체는 처음 한 번(과 새로고침 버튼)만 받고, 그 뒤에는 "마지막으로 받은 것보다 새 서약"만 받습니다.
+   *  예전에는 10초마다 · 창을 누를 때마다 전체 목록을 다시 받아, 켜 둔 PC 한 대가 하루 약 1.7GB 를 썼습니다.
+   *  · visit.html 이 제출 직후 보내는 신호(broadcast, 내용 없음) → 새 서약만 받기
+   *  · 신호를 놓친 경우(절전 · 연결 끊김) 대비 : 화면이 보이는 동안 5분마다 · 창으로 돌아올 때 새 서약만 확인 (보통 빈 응답) */
+  function loadNew() {
+    if (!db || !PW) return;
+    if (!ROWS.length) { load(true); return; }
+    var since = ROWS.reduce(function (m, r) { return r.created_at > m ? r.created_at : m; }, ROWS[0].created_at);
+    db.rpc('visit_list', { pw: PW, since: since })
+      .then(function (res) {
+        if (res.error) throw res.error;
+        var add = (res.data || []).filter(function (n) { return !ROWS.some(function (r) { return r.id === n.id; }); });
+        var cut = cutoff().toISOString();
+        var before = ROWS.length;
+        ROWS = add.concat(ROWS).filter(function (r) { return r.created_at >= cut; });
+        ROWS.sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
+        if (add.length || ROWS.length !== before) render();
+      }).catch(function (e) { console.warn('[visitlog] 새 서약 확인 실패', e); });
+  }
   var liveTimer = null, liveStarted = false;
   function liveReload() {
     clearTimeout(liveTimer);
-    liveTimer = setTimeout(function () { load(true); }, 300);
+    liveTimer = setTimeout(loadNew, 300);
   }
   function startLive() {
     if (liveStarted || !db) return;
     liveStarted = true;
-    // visit.html 이 제출 직후 보내는 신호(broadcast) + 표 변경 알림(postgres_changes) 둘 다 받습니다.
     db.channel('visit-pledges-live')
       .on('broadcast', { event: 'submitted' }, liveReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'visit_pledges' }, liveReload)
       .subscribe();
-    setInterval(function () { if (!document.hidden) load(true); }, 10000);
+    setInterval(function () { if (!document.hidden) loadNew(); }, 5 * 60 * 1000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) liveReload(); });
-    window.addEventListener('focus', liveReload);
   }
 
   function filtered() {
@@ -240,8 +255,11 @@ window.SB_CONFIG = {
     var pin = prompt('이 방문 기록을 삭제하려면 삭제 비밀번호를 입력하세요.');
     if (pin === null) return;
     if (pin.trim() !== VISIT_DEL_PIN) { toast('삭제 비밀번호가 올바르지 않습니다.', 'err'); return; }
-    db.from('visit_pledges').delete().eq('id', id)
-      .then(function (res) { if (res.error) throw res.error; toast('삭제했습니다.'); load(); })
+    db.rpc('visit_delete', { pw: PW, vid: id })
+      .then(function (res) {   // 지운 줄만 목록에서 뺍니다 (전체를 다시 받지 않음)
+        if (res.error) throw res.error; toast('삭제했습니다.');
+        ROWS = ROWS.filter(function (r) { return r.id !== id; }); render();
+      })
       .catch(function (e) { toast('삭제 실패: ' + ((e && e.message) || e), 'err'); });
   }
 
@@ -261,17 +279,22 @@ window.SB_CONFIG = {
   }
 
   function tryPin() {
-    var el = $('pin');
-    if (el.value.trim() === VISIT_LOG_PIN) {
+    var el = $('pin'), pw = el.value.trim();
+    if (!pw) return;
+    if (!db) { toast('서버에 연결하지 못했습니다.', 'err'); return; }
+    db.rpc('visit_list', { pw: pw }).then(function (res) {
+      if (res.error) throw res.error;
+      PW = pw; ROWS = res.data || [];
       $('gate').hidden = true;
       $('body').hidden = false;
       render();
-      load();
       startLive();
-    } else {
+    }).catch(function (e) {
+      var m = (e && e.message) || String(e);
+      $('pinErr').textContent = /비밀번호/.test(m) ? '비밀번호가 올바르지 않습니다.' : '확인하지 못했습니다: ' + m;
       $('pinErr').hidden = false;
       el.value = ''; el.focus();
-    }
+    });
   }
 
   $('pinGo').onclick = tryPin;
@@ -279,7 +302,7 @@ window.SB_CONFIG = {
   $('q').addEventListener('input', render);
   $('from').addEventListener('change', render);
   $('to').addEventListener('change', render);
-  $('btnReload').onclick = load;
+  $('btnReload').onclick = function () { load(); };
   $('btnXlsx').onclick = exportXlsx;
   $('list').addEventListener('click', function (e) {
     var b = e.target.closest('[data-del]');
